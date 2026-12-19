@@ -1,11 +1,13 @@
 const express = require("express");
 const mongoose = require("mongoose");
 require("dotenv").config();
-const path = require("path");
 const cors = require("cors");
 const multer = require("multer");
-const fs = require("fs");
-const newsletterRoutes = require('./router/newsletter.route');
+const jwt = require("jsonwebtoken");
+const cloudinary = require("cloudinary").v2;
+const { CloudinaryStorage } = require("multer-storage-cloudinary");
+
+const newsletterRoutes = require("./router/newsletter.route");
 const user = require("./router/user.router");
 const category = require("./router/category.route");
 const post = require("./router/post.routes");
@@ -14,147 +16,165 @@ const blogRoutes = require("./router/blogroute");
 
 const app = express();
 
-// ✅ Port and Mongo URI
 const PORT = process.env.PORT || 5000;
-const MONGO_URL = process.env.MONGO_URL;
+const MONGO_URI = process.env.MONGO_URI || process.env.MONGO_URL;
+const JWT_SECRET = process.env.JWT_SECRET;
 
-// ✅ CORS config
+// CORS config
 const allowedOrigins = ["http://localhost:3000"];
-const corsOptions = {
-  origin: function (origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) {
-      callback(null, true);
-    } else {
-      console.error("Blocked by CORS:", origin);
-      callback(new Error("Not allowed by CORS"));
-    }
-  },
+app.use(
+  cors({
+    origin: function (origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error("Not allowed by CORS"));
+      }
+    },
+    credentials: true,
+  })
+);
+
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// JWT authentication middleware
+const verifyToken = (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return res.status(401).json({
+      success: false,
+      message: "Access denied. Missing or malformed Bearer token.",
+    });
+  }
+
+  const token = authHeader.split(" ")[1];
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    req.user = decoded;
+    next();
+  } catch (err) {
+    return res.status(401).json({
+      success: false,
+      message: "Invalid or expired token.",
+    });
+  }
 };
 
+// API routes
+app.use("/api/newsletter", newsletterRoutes);
+app.use("/api/user", user);
+app.use("/api/category", category);
+app.use("/api/post", post);
+app.use("/api/seo", seoRoutes);
+app.use("/api/blog", blogRoutes);
 
-
-// ✅ Middleware
-app.use(cors({
-  origin: "*",
-  credentials: true
-}));
-app.use(express.json());
-
-// ✅ Serve uploaded images statically
-app.use("/images", express.static(path.join(__dirname, "public/images")));
-app.use('/newsletter', newsletterRoutes);
-
-// ✅ API Routes
-app.use("/user", user);
-app.use("/category", category);
-app.use("/post", post);
-app.use("/seo", seoRoutes);
-app.use("/blog", blogRoutes);
-
-const cloudinary = require("cloudinary").v2;
-// const multer = require("multer");
-const { CloudinaryStorage } = require("multer-storage-cloudinary");
-
+// Cloudinary config
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_NAME,
   api_key: process.env.CLOUDINARY_KEY,
   api_secret: process.env.CLOUDINARY_SECRET,
 });
 
-const storage = new CloudinaryStorage({
-  cloudinary,
-  params: {
-    folder: "profiles",
-    allowed_formats: ["jpg", "jpeg", "png", "webp"],
-  },
-});
+const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const ALLOWED_FORMATS = ["jpg", "jpeg", "png", "webp"];
 
-const upload = multer({ storage });
-
-
-// ✅ Ensure upload folders exist
-const ensureDirExists = (dir) => {
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+const imageFileFilter = (req, file, cb) => {
+  if (ALLOWED_MIME_TYPES.includes(file.mimetype)) {
+    cb(null, true);
+  } else {
+    cb(new Error("Only JPEG, PNG, and WebP images are allowed"));
   }
 };
 
-const blogImagesDir = path.join(__dirname, "public/images/blog");
-const profileImagesDir = path.join(__dirname, "public/images/profiles");
-ensureDirExists(blogImagesDir);
-ensureDirExists(profileImagesDir);
-
-// ✅ Multer setups
-const blogStorage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, blogImagesDir),
-  filename: (req, file, cb) => cb(null, Date.now() + "-" + file.originalname.replace(/\s+/g, "_")),
-});
-
-const profileStorage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, profileImagesDir),
-  filename: (req, file, cb) => cb(null, Date.now() + "-" + file.originalname.replace(/\s+/g, "_")),
-});
-
-const uploadBlogImage = multer({ storage: blogStorage });
-const uploadProfileImage = multer({ storage: profileStorage });
-
-// ✅ Blog image upload endpoint
-app.post("/upload/blog", uploadBlogImage.single("file"), (req, res) => {
-  if (!req.file) return res.status(400).json({ success: false, message: "No file uploaded" });
-  res.status(200).json({
-    success: true,
-    message: "Blog image uploaded successfully",
-    filename: req.file.filename,
-    filePath: `/images/blog/${req.file.filename}`,
-  });
-});
-
-
-// ✅ Profile picture upload endpoint
-app.post("/upload/profile", uploadProfileImage.single("file"), (req, res) => {
-  if (!req.file)
-    return res.status(400).json({ success: false, message: "No file uploaded" });
-
-  // res.status(200).json({
-  //   success: true,
-  //   message: "Profile image uploaded successfully",
-  //   filename: req.file.filename,
-  //   filePath: `/images/profiles/${req.file.filename}`,
-  // });
-   res.json({
-    success: true,
-    url: req.file.path, // ✅ Cloudinary URL
+const createCloudinaryStorage = (folder) =>
+  new CloudinaryStorage({
+    cloudinary,
+    params: {
+      folder,
+      allowed_formats: ALLOWED_FORMATS,
+    },
   });
 
+const uploadBlogImage = multer({
+  storage: createCloudinaryStorage("blogs"),
+  fileFilter: imageFileFilter,
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
 });
 
-// app.post("/upload/profile", upload.single("file"), (req, res) => {
-//   res.status(200).json({
-//     success: true,
-//     url: req.file.path, // Cloudinary gives full https URL
-//   });
-// });
+const uploadProfileImage = multer({
+  storage: createCloudinaryStorage("profiles"),
+  fileFilter: imageFileFilter,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
+});
 
+// Protected upload endpoints
+app.post(
+  "/api/upload/blog",
+  verifyToken,
+  uploadBlogImage.single("file"),
+  (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "No file uploaded" });
+    }
+    res.status(200).json({
+      success: true,
+      message: "Blog image uploaded successfully",
+      url: req.file.path,
+      publicId: req.file.filename,
+      uploadedBy: req.user.id || req.user._id || null,
+    });
+  }
+);
 
-// ✅ MongoDB connection and start server
-// mongoose
-//   .connect(MONGO_URL, { useNewUrlParser: true, useUnifiedTopology: true })
-//   .then(() => {
-//     console.log("✅ MongoDB connected");
-//     app.listen(PORT, () => {
-//       console.log(`🚀 Server running at http://localhost:${PORT}`);
-//     });
-//   })
-//   .catch((err) => {
-//     console.error("❌ MongoDB connection error:", err);
-//   });
+app.post(
+  "/api/upload/profile",
+  verifyToken,
+  uploadProfileImage.single("file"),
+  (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "No file uploaded" });
+    }
+    res.status(200).json({
+      success: true,
+      message: "Profile image uploaded successfully",
+      url: req.file.path,
+      publicId: req.file.filename,
+      uploadedBy: req.user.id || req.user._id || null,
+    });
+  }
+);
+
+// Centralized error handler
+app.use((err, req, res, next) => {
+  if (err instanceof multer.MulterError) {
+    return res.status(400).json({ success: false, message: err.message });
+  }
+  if (err) {
+    return res.status(400).json({ success: false, message: err.message || "Request error" });
+  }
+  next();
+});
+
+if (!MONGO_URI) {
+  console.error("❌ Missing MONGO_URI or MONGO_URL in environment variables");
+  process.exit(1);
+}
+
+if (!JWT_SECRET) {
+  console.error("❌ Missing JWT_SECRET in environment variables");
+  process.exit(1);
+}
 
 mongoose
-  .connect(process.env.MONGO_URI)
+  .connect(MONGO_URI)
   .then(() => {
     console.log("✅ MongoDB connected");
-    app.listen(PORT, () =>
-      console.log(`🚀 Server running on port ${PORT}`)
-    );
+    app.listen(PORT, () => {
+      console.log(`🚀 Server running on port ${PORT}`);
+    });
   })
-  .catch((err) => console.error(err));
+  .catch((err) => {
+    console.error("❌ MongoDB connection error:", err);
+    process.exit(1);
+  });

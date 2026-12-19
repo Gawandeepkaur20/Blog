@@ -2,7 +2,9 @@
 .write {
   padding-top: 50px;
   margin-bottom: 100px;
-  height: 600px;;
+ min-height: 100vh;
+ display: flex; 
+ flex-direction: column;
   font-family: 'Wix Madefor Display', serif;
 }
 

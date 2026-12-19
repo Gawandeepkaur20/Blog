@@ -34,10 +34,12 @@ function Homepage(props) {
     console.log("Response:", response);
 
     // safely extract posts array
-    const posts =
-      response?.posts ||
-      response?.data?.posts ||
-      [];
+    const posts = Array.isArray(response)
+      ? response
+      : response?.posts ||
+        response?.data?.posts ||
+        response?.data ||
+        [];
 
     if (posts.length < LIMIT) {
       setHasMore(false);

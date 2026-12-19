@@ -6,21 +6,52 @@ const getToken = () => localStorage.getItem("access_token");
 
 export const registerUser = async (object) => {
   try {
+    if (!REACT_APP_API_BASE_URL) {
+      console.error("REACT_APP_API_BASE_URL is not defined");
+      throw new Error("API base URL is not configured");
+    }
+
     const url = `${REACT_APP_API_BASE_URL}${API_ENDPOINTS.REGISTER_USER}`;
-    // console.log(url)
+    console.log("Register URL:", url);
+    console.log("Register payload:", object);
+
     const response = await axios.post(url, object, {
       headers: {
         "Content-Type": "application/json",
       },
     });
-    // console.log(response, "response");
 
-    if (response.data.success === ResponseEnum.SUCCESS) {
-      return response.data;
-    } else {
+    if (response && response.data) {
       return response.data;
     }
+    return { success: false, message: "Empty response from server" };
   } catch (error) {
+    // Axios specific details
+    try {
+      if (axios.isAxiosError(error)) {
+        console.error("Registration Axios Error:", error.toJSON());
+        if (error.response) {
+          console.error("Response data:", error.response.data);
+          console.error("Response status:", error.response.status);
+          return {
+            success: false,
+            message:
+              error.response.data?.message ||
+              error.response.data?.msg ||
+              error.message,
+            status: error.response.status,
+            data: error.response.data,
+          };
+        }
+        if (error.request) {
+          console.error("No response received, request:", error.request);
+          return { success: false, message: "No response from server" };
+        }
+      }
+    } catch (loggingError) {
+      console.error("Error while logging registration error:", loggingError);
+    }
+
     console.error("Registration Error:", error);
     return { success: false, message: error.message };
   }
@@ -56,42 +87,6 @@ export const loginUser = async (object) => {
   }
 };
 
-// export const updateUser = async (id, updateData, token) => {
-//   try {
-//     if (!token) {
-//       throw new Error("Token is missing");
-//     }
-
-//     const url = `${REACT_APP_API_BASE_URL}${API_ENDPOINTS.UPDATE_USER_BY_Id}${id}`;
-//     console.log("Update URL:", url);
-//     console.log(token, "token from update auth");
-//     const response = await axios.put(url, updateData, {
-//       headers: {
-//         Authorization: `Bearer ${token}`,
-//       },
-//     });
-
-//     console.log("Response from Update User:", response);
-
-//     console.log(response.status === ResponseEnum.STATUS, "response.status");
-//     console.log(
-//       response.data.success === ResponseEnum.SUCCESS,
-//       "response .success"
-//     );
-//     if (response.data.success === ResponseEnum.SUCCESS) {
-//       console.log("User updated successfully:", response.data);
-//       return response.data;
-//     } else {
-//       console.log("User update failed:", response.data);
-//       return response.data;
-//     }
-//   } catch (error) {
-//     console.error("Update User Error:", error);
-//     return { success: false, message: error.message };
-//   }
-// };
-
-// 
 export const updateUser = async (id, updateData) => {
   try {
     const token = getToken();
@@ -107,10 +102,19 @@ export const updateUser = async (id, updateData) => {
 
     return response.data;
   } catch (error) {
-    console.error("Update User Error:", error);
-    return { success: false, message: error.message };
+    console.error("Update User Error:", error.response?.data || error.message);
+    return {
+      success: false,
+      message:
+        error.response?.data?.message ||
+        error.response?.data?.msg ||
+        error.message,
+      status: error.response?.status,
+    };
   }
 };
+
+
 
 export const getUser = async () => {
   try {

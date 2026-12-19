@@ -32,8 +32,19 @@ function SinglePost(props) {
 const [error, setError] = useState(null);
   const [updateMode, setUpdateMode] = useState(false);
   const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
+  const API_ORIGIN = API_BASE_URL?.replace(/\/api\/?$/, "") || "";
 
-  const pf = "${API_BASE_URL}/images/blog/";
+  const resolveImageSrc = (value) => {
+    if (!value || value === "/images/blog/" || value === "/api/images/blog/") {
+      return "";
+    }
+    if (value.startsWith("http")) return value;
+    if (value.startsWith("/api/images/")) {
+      return `${API_ORIGIN}${value.replace(/^\/api/, "")}`;
+    }
+    if (value.startsWith("/images/")) return `${API_ORIGIN}${value}`;
+    return `${API_ORIGIN}/images/blog/${value}`;
+  };
 
   const { user, getUser } = props.auth;
   const shareUrl = window.location.href;
@@ -212,14 +223,10 @@ if (error) {
 return (
   <div className="singlePost">
     <div className="singlePostWrapper">
-      {post.photo && (
+      {resolveImageSrc(post.photo) && (
         <img
   className="singlePostImg"
-  src={
-    post.photo?.startsWith("http")
-      ? post.photo
-      :`${API_BASE_URL}/${post.photo}`
-  }
+  src={resolveImageSrc(post.photo)}
   alt="Post"
 />
 

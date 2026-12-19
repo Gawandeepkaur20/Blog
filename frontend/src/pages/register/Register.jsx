@@ -1,10 +1,9 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import "./register.css";
 import { injectModels } from "../../Redux/injectModel";
 import axios from "axios";
 import { toast } from "react-toastify";
-import { Facebook, Twitter, CircleUserRound } from "lucide-react";
 
 const Register = (props) => {
   const [fname, setFname] = useState("");
@@ -13,48 +12,84 @@ const Register = (props) => {
   const [password, setPassword] = useState("");
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
-  // const [profilePicPath, setProfilePicPath] = useState("");
+  const [profilePicPath, setProfilePicPath] = useState("");
+  const [uploadingPic, setUploadingPic] = useState(false);
 
   const [errorFname, setErrorFname] = useState("");
   const [errorLname, setErrorLname] = useState("");
   const [errorEmail, setErrorEmail] = useState("");
   const [errorPassword, setErrorPassword] = useState("");
-const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
+
+  const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
   const navigate = useNavigate();
 
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const passwordRegex = /^(?=.*\d)(?=.*[!@#$%^&*])(?=.*[a-z])(?=.*[A-Z]).{8,}$/;
 
-  // const handleFileChange = async (e) => {
-  //   const selectedFile = e.target.files[0];
-  //   setFile(selectedFile);
+  useEffect(() => {
+    return () => {
+      if (preview) URL.revokeObjectURL(preview);
+    };
+  }, [preview]);
 
-  //   if (selectedFile) {
-  //     setPreview(URL.createObjectURL(selectedFile));
-  //     const formData = new FormData();
-  //     formData.append("file", selectedFile);
+  const handleFileChange = async (e) => {
+    const selectedFile = e.target.files?.[0];
+    if (!selectedFile) return;
 
-  //     try {
-  //       const res = await axios.post(`${API_BASE_URL}/upload/profile`, formData);
-  //       const filename = res.data.filePath.split("/").pop();
-  //       setProfilePicPath(filename);
-  //     } catch (err) {
-  //        console.log(err.response?.data || err.message); 
-  //       toast.error("Image upload failed. Try again.");
-  //     }
-  //   }
-  // };
+    if (!selectedFile.type.startsWith("image/")) {
+      toast.error("Please select an image file.");
+      return;
+    }
+
+    if (selectedFile.size > 2 * 1024 * 1024) {
+      toast.error("Image must be 2 MB or smaller.");
+      return;
+    }
+
+    setFile(selectedFile);
+    setPreview(URL.createObjectURL(selectedFile));
+
+    if (!API_BASE_URL) {
+      toast.error("Missing REACT_APP_API_BASE_URL.");
+      return;
+    }
+
+    setUploadingPic(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+
+      const res = await axios.post(`${API_BASE_URL}/upload/profile`, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+
+      const uploadedUrlOrPath =
+        res.data?.url || res.data?.fileUrl || res.data?.filePath || "";
+      setProfilePicPath(uploadedUrlOrPath);
+    } catch (err) {
+      console.error(err.response?.data || err.message);
+      setProfilePicPath("");
+      toast.error("Image upload failed. You can still register or retry.");
+    } finally {
+      setUploadingPic(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     let valid = true;
 
-    if (!fname) {
+    setErrorFname("");
+    setErrorLname("");
+    setErrorEmail("");
+    setErrorPassword("");
+
+    if (!fname.trim()) {
       setErrorFname("First name is required.");
       valid = false;
     }
 
-    if (!lname) {
+    if (!lname.trim()) {
       setErrorLname("Last name is required.");
       valid = false;
     }
@@ -69,66 +104,53 @@ const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
       valid = false;
     }
 
-//     if (!profilePicPath) {
-//      toast.warning(" Please upload a profile picture!", {
-//   position: "top-left",
-//   autoClose: 3000,
-//   style: {
-//     marginTop: "50px",
-//     backgroundColor: "#B9B2A8", // match theme
-//     color:  "#3b2f2f",              // white text
-//     fontFamily: "'Wix Madefor Display', serif"
-//   }
-// });
-    //   valid = false;
-    // }
+    if (uploadingPic) {
+      toast.info("Please wait for the profile picture upload to finish.");
+      return;
+    }
 
     if (!valid) return;
 
     try {
       const payload = {
-        username: `${fname} ${lname}`,
-        email,
+        username: `${fname.trim()} ${lname.trim()}`,
+        email: email.trim(),
         password,
-        // profilePic: profilePicPath,
+        ...(profilePicPath ? { profilePic: profilePicPath } : {}),
       };
 
       const res = await props.auth.register(payload);
 
       if (res.success) {
-        toast.success(" Registered successfully! Redirecting...", {
-  position: "top-left",
-  autoClose: 3000,
-  style: {
-    marginTop: "50px",
-    backgroundColor: "#B9B2A8", // match theme
-    color:  "#3b2f2f",              // white text
-    fontFamily: "'Wix Madefor Display', serif"
-  }
-});
+        toast.success("Registered successfully! Redirecting...", {
+          position: "top-left",
+          autoClose: 3000,
+          style: {
+            marginTop: "50px",
+            backgroundColor: "#B9B2A8",
+            color: "#3b2f2f",
+            fontFamily: "'Wix Madefor Display', serif",
+          },
+        });
         setTimeout(() => navigate("/login"), 2000);
       } else {
-       
-         toast.error(res.message || "Registration failed", {
-        position: "top-right",
-        autoClose: 3000,
-        style: {
-    marginTop: "50px",
-    backgroundColor: "#B9B2A8", // match theme
-    color:  "#3b2f2f",              // white text
-    fontFamily: "'Wix Madefor Display', serif"
-  }
-      });
+        toast.error(res.message || "Registration failed", {
+          position: "top-right",
+          autoClose: 3000,
+          style: {
+            marginTop: "50px",
+            backgroundColor: "#B9B2A8",
+            color: "#3b2f2f",
+            fontFamily: "'Wix Madefor Display', serif",
+          },
+        });
       }
     } catch (error) {
-      
-        
-         toast.error(" Something went wrong. Try again.", {
+      toast.error("Something went wrong. Try again.", {
         position: "top-right",
         autoClose: 3000,
         theme: "colored",
       });
-
     }
   };
 
@@ -148,66 +170,115 @@ const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
         <p>Enter your details to get started</p>
 
         <form className="form" onSubmit={handleSubmit} noValidate>
-          <input type="text" placeholder="First Name" onChange={(e) => { setFname(e.target.value); setErrorFname(""); }} />
+          <input
+            type="text"
+            placeholder="First Name"
+            value={fname}
+            onChange={(e) => {
+              setFname(e.target.value);
+              setErrorFname("");
+            }}
+          />
           {errorFname && <p className="error">{errorFname}</p>}
 
-          <input type="text" placeholder="Last Name" onChange={(e) => { setLname(e.target.value); setErrorLname(""); }} />
+          <input
+            type="text"
+            placeholder="Last Name"
+            value={lname}
+            onChange={(e) => {
+              setLname(e.target.value);
+              setErrorLname("");
+            }}
+          />
           {errorLname && <p className="error">{errorLname}</p>}
 
-          <input type="email" placeholder="Email" onChange={(e) => { setEmail(e.target.value); setErrorEmail(""); }} />
+          <input
+            type="email"
+            placeholder="Email"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setErrorEmail("");
+            }}
+          />
           {errorEmail && <p className="error">{errorEmail}</p>}
 
-          <input type="password" placeholder="Password" onChange={(e) => { setPassword(e.target.value); setErrorPassword(""); }} />
+          <input
+            type="password"
+            placeholder="Password"
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              setErrorPassword("");
+            }}
+          />
           {errorPassword && <p className="error">{errorPassword}</p>}
 
-{/*   
-          <input type="file" id="profilePicInput" accept="image/*" onChange={handleFileChange} hidden />
-          {preview && <img src={preview} alt="Profile Preview" className="preview-img" />}
-       <label htmlFor="profilePicInput" className="upload-btn">
-    📸 Choose Profile Picture
-  </label> */}
+          <div className="profile-upload-row">
+            <input
+              type="file"
+              id="profilePicInput"
+              accept="image/*"
+              onChange={handleFileChange}
+              hidden
+            />
+            {preview && (
+              <img
+                src={preview}
+                alt={file?.name ? `Preview of ${file.name}` : "Profile Preview"}
+                className="preview-img"
+              />
+            )}
+            <label htmlFor="profilePicInput" className="upload-btn">
+              {uploadingPic ? "Uploading..." : "Choose Profile Picture"}
+            </label>
+          </div>
+
           <label className="terms">
             <input type="checkbox" required /> I agree to the{" "}
-            <a className="link-term" href="#">terms and conditions</a>
+            <Link className="link-term" to="/terms">
+              terms and conditions
+            </Link>
           </label>
 
-          <button className="signup-btn" type="submit">Sign up</button>
+          <button className="signup-btn" type="submit" disabled={uploadingPic}>
+            {uploadingPic ? "Uploading photo..." : "Sign up"}
+          </button>
 
           <p className="signin-link">
             Already have an account? <Link className="link-signin" to="/login">Sign in</Link>
           </p>
 
-      <div className="socialicons">
-  <a href="https://accounts.google.com/signup" target="_blank" rel="noreferrer">
-    <img
-      src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/google/google-original.svg"
-      alt="Google"
-      className="socialsvg google"
-      title="Sign up with Google"
-    />
-  </a>
-  <a href="https://facebook.com" target="_blank" rel="noreferrer">
-    <img
-      src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/facebook/facebook-original.svg"
-      alt="Facebook"
-      className="socialsvg facebook"
-      title="Sign up with Facebook"
-    />
-  </a>
-  <a href="https://twitter.com/i/flow/signup" target="_blank" rel="noreferrer">
-    <img
-      src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/twitter/twitter-original.svg"
-      alt="Twitter"
-      className="socialsvg twitter"
-      title="Sign up with Twitter"
-    />
-  </a>
-</div>
-
+          <div className="socialicons">
+            <a href="https://accounts.google.com/signup" target="_blank" rel="noreferrer">
+              <img
+                src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/google/google-original.svg"
+                alt="Google"
+                className="socialsvg google"
+                title="Sign up with Google"
+              />
+            </a>
+            <a href="https://facebook.com" target="_blank" rel="noreferrer">
+              <img
+                src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/facebook/facebook-original.svg"
+                alt="Facebook"
+                className="socialsvg facebook"
+                title="Sign up with Facebook"
+              />
+            </a>
+            <a href="https://twitter.com/i/flow/signup" target="_blank" rel="noreferrer">
+              <img
+                src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/twitter/twitter-original.svg"
+                alt="Twitter"
+                className="socialsvg twitter"
+                title="Sign up with Twitter"
+              />
+            </a>
+          </div>
         </form>
       </div>
     </div>
   );
+};
 
-}
 export default injectModels(["auth"])(Register);

@@ -1,53 +1,43 @@
-import React, { useState, useEffect } from "react";
+import { useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import "./topbar.css";
 import { injectModels } from "../../Redux/injectModel";
-import axios from 'axios';
-import GoogleTranslate from "../translator/GoogleTranslator";
+
+const API_BASE_URL = (process.env.REACT_APP_API_BASE_URL || "").replace(/\/+$/, "");
+const API_ORIGIN = API_BASE_URL.replace(/\/api$/i, "");
+const FALLBACK_AVATAR = "/assets/Zenticle-logo.png";
+
+function toSafeAvatarUrl(value) {
+  if (!value) return FALLBACK_AVATAR;
+  const raw = String(value).trim();
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (/^file:\/\//i.test(raw) || /^[a-zA-Z]:\\/.test(raw)) {
+    const filename = raw.split(/[/\\]/).pop();
+    return API_ORIGIN ? `${API_ORIGIN}/images/profiles/${filename}` : FALLBACK_AVATAR;
+  }
+  const clean = raw.replace(/^\/+/, "");
+  if (clean.startsWith("images/")) {
+    return API_ORIGIN ? `${API_ORIGIN}/${clean}` : FALLBACK_AVATAR;
+  }
+  return API_ORIGIN ? `${API_ORIGIN}/images/profiles/${clean}` : FALLBACK_AVATAR;
+}
 
 function Topbar(props) {
   const navigate = useNavigate();
   const { user, getUser } = props.auth;
   const isAuthenticated = !!user;
-  const [desc, setDesc] = useState("");
-  const [selectedLang, setSelectedLang] = useState("");
-  const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
-  const PF = `${API_BASE_URL}/images/profiles/`;
 
   useEffect(() => {
-  const token = localStorage.getItem("access_token");
-  if (token) {
-    getUser();
-  }
-}, [getUser]);
-
+    const token = localStorage.getItem("access_token");
+    if (token && getUser) {
+      getUser();
+    }
+  }, [getUser]);
 
   const handleLogout = () => {
     props.auth.logout();
     navigate("/login");
   };
-
-  const handleTranslate = async () => {
-    try {
-      const response = await axios.post('${API_BASE_URL}/api/translate', {
-        text: desc,
-        to: selectedLang
-      });
-      alert("Translated Text:\n" + response.data.translatedText);
-    } catch (err) {
-      console.error("Translation failed:", err);
-      alert("Translation failed. Try again.");
-    }
-  };
-const resolveProfileImage = (profilePic) => {
-  if (!profilePic) {
-    return "https://icon-library.com/images/no-user-image-icon/no-user-image-icon-0.jpg";
-  }
-  if (profilePic.startsWith("http")) {
-    return profilePic; // Cloudinary
-  }
-  return `${API_BASE_URL}/images/profiles/${profilePic}`; // fallback
-};
 
   return (
     <div className="top">
@@ -56,16 +46,10 @@ const resolveProfileImage = (profilePic) => {
         <i className="topIcon fab fa-instagram-square"></i>
         <i className="topIcon fab fa-pinterest-square"></i>
         <i className="topIcon fab fa-twitter-square"></i>
-      
-     <Link to="/" className="zenticle-logo-link">
-  <img
-    src="/assets/Zenticle-logo.png"
-    alt="logo"
-    className="zenticle-logo"
-  />
-</Link>
-    </div>
-      
+        <Link to="/" className="zenticle-logo-link">
+          <img src="/assets/Zenticle-logo.png" alt="logo" className="zenticle-logo" />
+        </Link>
+      </div>
 
       <div className="topCenter">
         <ul className="topList">
@@ -75,7 +59,6 @@ const resolveProfileImage = (profilePic) => {
           <li className="topListItem">
             <Link className="link" to="/about">ABOUT</Link>
           </li>
-
           {isAuthenticated && (
             <>
               <li className="topListItem">
@@ -91,33 +74,29 @@ const resolveProfileImage = (profilePic) => {
 
       <div className="topRight">
         {isAuthenticated ? (
-          user ? (
-            <Link className="link profileLink" to="/settings">
-              <span className="welcomeText">
-                Welcome <strong>{user.username}</strong>
-              </span>
-              <img
-  className="topImg"
-  src={resolveProfileImage(user?.profilePic)}
-  alt="profile"
-/>
-
-
-            </Link>
-          ) : (
-            <div className="loading-placeholder">Loading...</div>
-          )
+          <Link className="link profileLink" to="/settings">
+            <span className="welcomeText">
+              Welcome <strong>{user.username}</strong>
+            </span>
+            <img
+              className="topImg"
+              src={toSafeAvatarUrl(user?.profilePic)}
+              alt="profile"
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = FALLBACK_AVATAR;
+              }}
+            />
+          </Link>
         ) : (
           <ul className="topList">
-  <li className="topListItem auth-links">
-    <Link className="link" to="/login"> LOGIN</Link>
-    <span className="divider">/ </span>
-    <Link className="link" to="/register">REGISTER</Link>
-  </li>
-</ul>
+            <li className="topListItem auth-links">
+              <Link className="link" to="/login">LOGIN</Link>
+              <span className="divider">/ </span>
+              <Link className="link" to="/register">REGISTER</Link>
+            </li>
+          </ul>
         )}
-
-        
         <i className="topSearchIcon fas fa-search"></i>
       </div>
     </div>

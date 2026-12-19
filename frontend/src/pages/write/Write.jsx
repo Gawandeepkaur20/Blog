@@ -7,7 +7,7 @@ import ReactQuill from "react-quill";
 import "react-quill/dist/quill.snow.css";
 import { BlogContext } from "../../context/BlogContext";
 import { toast } from "react-toastify";
-import Footer from "./../../components/footer";
+
 
 
 function Write(props) {
@@ -16,8 +16,8 @@ function Write(props) {
   const [desc, setDesc] = useState("");
   const [file, setFile] = useState(null);
   const [uploading, setUploading] = useState(false);
-  const [grammarSuggestions, setGrammarSuggestions] = useState([]);
-  const [summary, setSummary] = useState("");
+  const [grammarSuggestions] = useState([]);
+  const [summary] = useState("");
   const [tags, setTags] = useState([]);
   const [generatedImage, setGeneratedImage] = useState("");
   const [imageLoading, setImageLoading] = useState(false);
@@ -26,14 +26,14 @@ function Write(props) {
   const [suggestedTitle, setSuggestedTitle] = useState("");
   const [showTopicInput, setShowTopicInput] = useState(false);
   const [showSEO, setShowSEO] = useState(false);
-  const [loadingBlog, setLoadingBlog] = useState(false);
+  const [setLoadingBlog] = useState(false);
   const [loadingSEO, setLoadingSEO] = useState(false);
   const [error, setError] = useState("");
 
   const { user, getUser } = props.auth;
   const { blogData, setBlogData } = useContext(BlogContext);
   
-const [showImagePromptInput, setShowImagePromptInput] = useState(false);
+
 const [customImagePrompt, setCustomImagePrompt] = useState("");
 const [showPrompt, setShowPrompt] = useState(false);
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
@@ -62,7 +62,6 @@ const togglePromptBox = () => {
   const uploadImage = async () => {
     if (!file) return "";
     const data = new FormData();
-    const filename = Date.now() + "-" + file.name.replace(/\s+/g, "_");
     data.append("file", file);
 
     try {
@@ -97,7 +96,7 @@ const togglePromptBox = () => {
     return;
   }
 
-  let filename = "";
+  const filename = file ? await uploadImage() : "";
   
 
   
@@ -195,11 +194,15 @@ console.log(
       }
     });
   } catch (err) {
-    console.error("Error generating blog:", err);
-    setError("Failed to generate blog.");
+    const message =
+      err.response?.data?.error ||
+      err.response?.data?.message ||
+      "Failed to generate blog.";
+    console.error("Error generating blog:", message);
+    setError(message);
 
     toast.update(toastId, {
-      render: "Error generating blog!",
+      render: message,
       type: "error",
       isLoading: false,
       autoClose: 3000,
@@ -227,15 +230,19 @@ console.log(
     setError("");
 
     try {
-      const res = await axios.post(`${API_BASE_URL}/api/seo-suggestions`, {
+      const res = await axios.post(`${API_BASE_URL}/seo/seo-suggestions`, {
         content: generatedBlog,
       });
 
       setSuggestedTitle(res.data.title);
       setTags(res.data.tags);
     } catch (err) {
-      console.error("SEO Suggestion failed:", err);
-      setError("Failed to get SEO suggestions.");
+      const message =
+        err.response?.data?.error ||
+        err.response?.data?.message ||
+        "Failed to get SEO suggestions.";
+      console.error("SEO Suggestion failed:", message);
+      setError(message);
     } finally {
       setLoadingSEO(false);
     }
@@ -278,9 +285,9 @@ const handleImageGenerate = async () => {
  
 
 const fetchUnsplashImage = async (prompt) => {
-  const query = prompt;
-  if (!title && !desc) {
-    toast.error("❗ Please enter content before generating an image.", {
+  const query = prompt.trim();
+  if (!query) {
+    toast.error("Please enter a prompt to generate an image.", {
       position: "top-left",
       style: {
           marginTop: "50px",
@@ -306,7 +313,6 @@ const fetchUnsplashImage = async (prompt) => {
   setGeneratedImage("");
 
   try {
-    const query = title || desc.slice(0, 100);
     const res = await axios.get("https://api.unsplash.com/photos/random", {
       params: { query, orientation: "landscape" },
       headers: {
@@ -541,11 +547,12 @@ const fetchUnsplashImage = async (prompt) => {
      
     </form>
   
-{/* <Footer /> */}
 
 </div>
         
-    );         
+    ); 
+   
+        
 }
 
 export default injectModels(["posts", "auth"])(Write);

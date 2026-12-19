@@ -9,6 +9,9 @@ export const GetAllPosts = async () => {
 console.log(url);
     const response = await axios.get(url);
     console.log(response.data, "response");
+    if (Array.isArray(response.data)) {
+      return { success: true, data: response.data, posts: response.data };
+    }
     if (response.data.success === ResponseEnum.SUCCESS) {
       return response.data;
     } else {

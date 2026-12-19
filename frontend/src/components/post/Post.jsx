@@ -1,7 +1,6 @@
 import { Link } from "react-router-dom";
 import "./post.css";
 import { format } from "timeago.js";
-import { useEffect, useState } from "react";
 
 export default function Post({
   _id,
@@ -21,18 +20,34 @@ export default function Post({
 
   console.log("Post props:", username, _id);
   const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
+  const API_ORIGIN = API_BASE_URL?.replace(/\/api\/?$/, "") || "";
 
-  const [post, setPost] = useState(null);
+  const resolveImageSrc = (value) => {
+    if (!value || value === "/images/blog/" || value === "/api/images/blog/") {
+      return "/blogimage.jpeg";
+    }
+    if (value.startsWith("http")) return value;
+    if (value.startsWith("/api/images/")) {
+      return `${API_ORIGIN}${value.replace(/^\/api/, "")}`;
+    }
+    if (value.startsWith("/images/")) return `${API_ORIGIN}${value}`;
+    return `${API_ORIGIN}/images/blog/${value}`;
+  };
+
   // Determine correct image source
-  const imageSrc = photo
-    ? photo.startsWith("http")
-      ? photo
-      : `${API_BASE_URL}/${photo}`
-    : "/fallback.jpg"; // Add fallback image in public folder
+  const imageSrc = resolveImageSrc(photo);
 
   return (
     <div className="post">
-      <img className="postImg" src={imageSrc} alt="post" />
+      <img
+  className="postImg"
+  src={imageSrc}
+  alt="post"
+  onError={(e) => {
+    e.currentTarget.onerror = null;
+    e.currentTarget.src = "/blogimage.jpeg";
+  }}
+/>
 
       <div className="postInfo">
         <div className="postCats">
@@ -59,7 +74,7 @@ export default function Post({
   </div>
 
         <p className="postDesc">
-          
+          {desc}
           <Link to={`/post/${_id}`} className="readMore"></Link>
         </p>
 

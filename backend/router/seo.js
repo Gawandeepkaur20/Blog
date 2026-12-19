@@ -4,12 +4,21 @@ require("dotenv").config();
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 
 // Initialize Gemini with API key
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+const genAI = process.env.GEMINI_API_KEY
+  ? new GoogleGenerativeAI(process.env.GEMINI_API_KEY)
+  : null;
+const GEMINI_MODELS = (process.env.GEMINI_MODEL || "gemini-2.0-flash,gemini-2.5-flash")
+  .split(",")
+  .map((model) => model.trim())
+  .filter(Boolean);
 
 // POST route for SEO suggestions
 app.post('/seo-suggestions', async (req, res) => {
   const { content } = req.body;
   if (!content) return res.status(400).json({ error: 'No content provided.' });
+  if (!genAI) {
+    return res.status(500).json({ error: "Gemini API key is not configured." });
+  }
 
   try {
     // Prompt for Gemini
@@ -26,16 +35,28 @@ Title: <title>
 Tags: <comma-separated-tags>
     `;
 
-    // Use Gemini 1.5 Flash model
-    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+    let output = "";
+    let lastError;
 
-    // Generate content using the prompt
-    const result = await model.generateContent({
-      contents: [{ parts: [{ text: prompt }] }]
-    });
+    for (const modelName of GEMINI_MODELS) {
+      try {
+        const model = genAI.getGenerativeModel({ model: modelName });
+        const result = await model.generateContent({
+          contents: [{ parts: [{ text: prompt }] }]
+        });
 
-    // Extract output
-    const output = result.response.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        output = result.response.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        break;
+      } catch (modelError) {
+        lastError = modelError;
+        console.error(
+          `Gemini Error (${modelName}):`,
+          modelError.message || modelError
+        );
+      }
+    }
+
+    if (!output && lastError) throw lastError;
 
     // Parse title and tags from the output
     const titleMatch = output.match(/Title:\s*(.*)/);
@@ -47,8 +68,23 @@ Tags: <comma-separated-tags>
     });
 
   } catch (error) {
-    console.error("Gemini Error:", error);
-    res.status(500).json({ error: "Gemini AI failed." });
+    const isRejectedKey =
+      error.status === 403 || /api key|forbidden|leaked/i.test(error.message || "");
+    const isDeniedProject = /project has been denied access/i.test(
+      error.message || ""
+    );
+    const isQuotaError =
+      error.status === 429 || /quota|too many requests|rate limit/i.test(error.message || "");
+
+    res.status(isRejectedKey ? 403 : isQuotaError ? 429 : 500).json({
+      error: isQuotaError
+        ? "Gemini quota is exhausted for this project. Enable billing, wait for quota reset, or use another project/key."
+        : isDeniedProject
+        ? "Gemini rejected this Google project. Create a key from a different Google AI Studio project or contact Google support."
+        : isRejectedKey
+        ? "Gemini API key was rejected. Create a new key in Google AI Studio and update backend/.env."
+        : "Gemini AI failed.",
+    });
   }
 });
 

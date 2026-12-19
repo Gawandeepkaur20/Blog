@@ -19,7 +19,7 @@ const SEOSuggester = ({ blogContent, onTitleSuggest }) => {
     try {
       const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
 
-      const res = await axios.post(`${API_BASE_URL}/api/seo-suggestions`, {
+      const res = await axios.post(`${API_BASE_URL}/seo/seo-suggestions`, {
         content: blogContent,
       });
 
