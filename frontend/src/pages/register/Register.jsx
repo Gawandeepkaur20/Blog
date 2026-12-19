@@ -59,14 +59,18 @@ const Register = (props) => {
       const formData = new FormData();
       formData.append("file", selectedFile);
 
+      const token = localStorage.getItem("access_token");
       const res = await axios.post(`${API_BASE_URL}/upload/profile`, formData, {
-        headers: { "Content-Type": "multipart/form-data" },
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
 
       const uploadedUrlOrPath =
-        res.data?.url || res.data?.fileUrl || res.data?.filePath || "";
-      setProfilePicPath(uploadedUrlOrPath);
-    } catch (err) {
+        res.data?.url ||
+        res.data?.secure_url ||
+        res.data?.fileUrl ||
+        res.data?.filePath ||
+        "";
+      setProfilePicPath(uploadedUrlOrPath);}catch (err) {
       console.error(err.response?.data || err.message);
       setProfilePicPath("");
       toast.error("Image upload failed. You can still register or retry.");

@@ -100,10 +100,7 @@ function Settings(props) {
         const token = localStorage.getItem("access_token");
 
         const res = await axios.post(`${API_BASE_URL}/upload/profile`, formData, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "multipart/form-data",
-          },
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         });
 
         const rawCandidate =
