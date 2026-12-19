@@ -20,7 +20,7 @@ const Register = (props) => {
   const [errorEmail, setErrorEmail] = useState("");
   const [errorPassword, setErrorPassword] = useState("");
 
-  const API_BASE_URL = process.env.REACT_APP_API_BASE_URL;
+  const API_BASE_URL = (process.env.REACT_APP_API_BASE_URL || "").replace(/\/+$/, "");
   const navigate = useNavigate();
 
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -41,8 +41,8 @@ const Register = (props) => {
       return;
     }
 
-    if (selectedFile.size > 2 * 1024 * 1024) {
-      toast.error("Image must be 2 MB or smaller.");
+    if (selectedFile.size > 5 * 1024 * 1024) {
+      toast.error("Image must be 5 MB or smaller.");
       return;
     }
 
@@ -70,10 +70,11 @@ const Register = (props) => {
         res.data?.fileUrl ||
         res.data?.filePath ||
         "";
-      setProfilePicPath(uploadedUrlOrPath);}catch (err) {
+      setProfilePicPath(uploadedUrlOrPath);
+    } catch (err) {
       console.error(err.response?.data || err.message);
       setProfilePicPath("");
-      toast.error("Image upload failed. You can still register or retry.");
+      toast.error(err.response?.data?.message || "Image upload failed. You can still register or retry.");
     } finally {
       setUploadingPic(false);
     }
@@ -92,27 +93,22 @@ const Register = (props) => {
       setErrorFname("First name is required.");
       valid = false;
     }
-
     if (!lname.trim()) {
       setErrorLname("Last name is required.");
       valid = false;
     }
-
     if (!email || !emailRegex.test(email)) {
       setErrorEmail("Please enter a valid email.");
       valid = false;
     }
-
     if (!password || !passwordRegex.test(password)) {
       setErrorPassword("Password must meet complexity requirements.");
       valid = false;
     }
-
     if (uploadingPic) {
       toast.info("Please wait for the profile picture upload to finish.");
       return;
     }
-
     if (!valid) return;
 
     try {
@@ -124,37 +120,14 @@ const Register = (props) => {
       };
 
       const res = await props.auth.register(payload);
-
       if (res.success) {
-        toast.success("Registered successfully! Redirecting...", {
-          position: "top-left",
-          autoClose: 3000,
-          style: {
-            marginTop: "50px",
-            backgroundColor: "#B9B2A8",
-            color: "#3b2f2f",
-            fontFamily: "'Wix Madefor Display', serif",
-          },
-        });
+        toast.success("Registered successfully! Redirecting...");
         setTimeout(() => navigate("/login"), 2000);
       } else {
-        toast.error(res.message || "Registration failed", {
-          position: "top-right",
-          autoClose: 3000,
-          style: {
-            marginTop: "50px",
-            backgroundColor: "#B9B2A8",
-            color: "#3b2f2f",
-            fontFamily: "'Wix Madefor Display', serif",
-          },
-        });
+        toast.error(res.message || "Registration failed");
       }
-    } catch (error) {
-      toast.error("Something went wrong. Try again.", {
-        position: "top-right",
-        autoClose: 3000,
-        theme: "colored",
-      });
+    } catch {
+      toast.error("Something went wrong. Try again.");
     }
   };
 
@@ -252,33 +225,6 @@ const Register = (props) => {
           <p className="signin-link">
             Already have an account? <Link className="link-signin" to="/login">Sign in</Link>
           </p>
-
-          <div className="socialicons">
-            <a href="https://accounts.google.com/signup" target="_blank" rel="noreferrer">
-              <img
-                src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/google/google-original.svg"
-                alt="Google"
-                className="socialsvg google"
-                title="Sign up with Google"
-              />
-            </a>
-            <a href="https://facebook.com" target="_blank" rel="noreferrer">
-              <img
-                src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/facebook/facebook-original.svg"
-                alt="Facebook"
-                className="socialsvg facebook"
-                title="Sign up with Facebook"
-              />
-            </a>
-            <a href="https://twitter.com/i/flow/signup" target="_blank" rel="noreferrer">
-              <img
-                src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/twitter/twitter-original.svg"
-                alt="Twitter"
-                className="socialsvg twitter"
-                title="Sign up with Twitter"
-              />
-            </a>
-          </div>
         </form>
       </div>
     </div>

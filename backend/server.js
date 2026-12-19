@@ -23,7 +23,9 @@ const JWT_SECRET = process.env.JWT_SECRET;
 // CORS config
 const allowedOrigins = [
   "https://zenticle.vercel.app",
-  "http://localhost:3000"];
+  "http://localhost:3000",
+];
+
 app.use(
   cors({
     origin(origin, callback) {
@@ -38,12 +40,17 @@ app.use(
   })
 );
 
-app.options("*", cors());
+app.options(/.*/, cors());
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// JWT authentication middleware
+// Health check
+app.get("/", (req, res) => {
+  res.status(200).json({ ok: true, service: "zenticle-api" });
+});
+
+// Strict JWT middleware (for protected routes like /api/upload/blog)
 const verifyToken = (req, res, next) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -66,6 +73,27 @@ const verifyToken = (req, res, next) => {
   }
 };
 
+// Optional JWT middleware (allows profile photo upload on /register without a token,
+// while still validating a token if sent from /settings)
+const optionalToken = (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    req.user = null;
+    return next();
+  }
+
+  const token = authHeader.split(" ")[1];
+  try {
+    req.user = jwt.verify(token, JWT_SECRET);
+    return next();
+  } catch (err) {
+    return res.status(401).json({
+      success: false,
+      message: "Invalid or expired token.",
+    });
+  }
+};
+
 // API routes
 app.use("/api/newsletter", newsletterRoutes);
 app.use("/api/user", user);
@@ -74,22 +102,25 @@ app.use("/api/post", post);
 app.use("/api/seo", seoRoutes);
 app.use("/api/blog", blogRoutes);
 
-// Cloudinary config
+// Cloudinary config (supports both CLOUDINARY_NAME and CLOUDINARY_CLOUD_NAME)
+const cloudName = (process.env.CLOUDINARY_NAME || process.env.CLOUDINARY_CLOUD_NAME || "").trim();
+const cloudKey = (process.env.CLOUDINARY_KEY || process.env.CLOUDINARY_API_KEY || "").trim();
+const cloudSecret = (process.env.CLOUDINARY_SECRET || process.env.CLOUDINARY_API_SECRET || "").trim();
+
 cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_NAME,
-  api_key: process.env.CLOUDINARY_KEY,
-  api_secret: process.env.CLOUDINARY_SECRET,
+  cloud_name: cloudName,
+  api_key: cloudKey,
+  api_secret: cloudSecret,
 });
 
-const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const ALLOWED_FORMATS = ["jpg", "jpeg", "png", "webp"];
+const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const ALLOWED_FORMATS = ["jpg", "jpeg", "png", "webp", "gif"];
 
 const imageFileFilter = (req, file, cb) => {
   if (ALLOWED_MIME_TYPES.includes(file.mimetype)) {
-    cb(null, true);
-  } else {
-    cb(new Error("Only JPEG, PNG, and WebP images are allowed"));
+    return cb(null, true);
   }
+  return cb(new Error("Only JPEG, PNG, WebP, and GIF images are allowed"));
 };
 
 const createCloudinaryStorage = (folder) =>
@@ -113,50 +144,82 @@ const uploadProfileImage = multer({
   limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
 });
 
-// Protected upload endpoints
+const runSingleUpload = (uploader) => (req, res, next) => {
+  if (!cloudName || !cloudKey || !cloudSecret) {
+    return res.status(500).json({
+      success: false,
+      message: "Cloudinary environment variables are not configured on the server.",
+    });
+  }
+
+  uploader.single("file")(req, res, (err) => {
+    if (err) {
+      console.error("Upload middleware error:", err);
+      const status = err instanceof multer.MulterError ? 400 : 400;
+      return res.status(status).json({
+        success: false,
+        message: err.message || "Invalid file upload",
+        code: err.code || "UPLOAD_ERROR",
+      });
+    }
+    return next();
+  });
+};
+
+// Protected blog upload endpoint
 app.post(
   "/api/upload/blog",
   verifyToken,
-  uploadBlogImage.single("file"),
+  runSingleUpload(uploadBlogImage),
   (req, res) => {
     if (!req.file) {
       return res.status(400).json({ success: false, message: "No file uploaded" });
     }
-    res.status(200).json({
+    const url = req.file.path || req.file.secure_url || "";
+    return res.status(200).json({
       success: true,
       message: "Blog image uploaded successfully",
-      url: req.file.path,
-      publicId: req.file.filename,
-      uploadedBy: req.user.id || req.user._id || null,
+      url,
+      secure_url: url,
+      publicId: req.file.filename || req.file.public_id || null,
+      uploadedBy: req.user?.id || req.user?._id || null,
     });
   }
 );
 
+// Profile upload endpoint (works on /register and /settings)
 app.post(
   "/api/upload/profile",
-  verifyToken,
-  uploadProfileImage.single("file"),
+  optionalToken,
+  runSingleUpload(uploadProfileImage),
   (req, res) => {
     if (!req.file) {
       return res.status(400).json({ success: false, message: "No file uploaded" });
     }
-    res.status(200).json({
+    const url = req.file.path || req.file.secure_url || "";
+    return res.status(200).json({
       success: true,
       message: "Profile image uploaded successfully",
-      url: req.file.path,
-      publicId: req.file.filename,
-      uploadedBy: req.user.id || req.user._id || null,
+      url,
+      secure_url: url,
+      publicId: req.file.filename || req.file.public_id || null,
+      uploadedBy: req.user?.id || req.user?._id || null,
     });
   }
 );
 
 // Centralized error handler
 app.use((err, req, res, next) => {
+  console.error("Unhandled server error:", err);
   if (err instanceof multer.MulterError) {
     return res.status(400).json({ success: false, message: err.message });
   }
   if (err) {
-    return res.status(400).json({ success: false, message: err.message || "Request error" });
+    const status = err.status || err.statusCode || 500;
+    return res.status(status).json({
+      success: false,
+      message: err.message || "Internal server error",
+    });
   }
   next();
 });

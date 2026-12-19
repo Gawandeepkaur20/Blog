@@ -7,7 +7,11 @@ import { toast } from "react-toastify";
 
 const API_BASE_URL = (process.env.REACT_APP_API_BASE_URL || "").replace(/\/+$/, "");
 const API_ORIGIN = API_BASE_URL.replace(/\/api$/i, "");
-const FALLBACK_AVATAR = "/default-profile.png";
+const FALLBACK_AVATAR =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 24 24" fill="#b9b2a8"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>`
+  );
 
 const isLocalDiskPath = (value = "") =>
   /^file:\/\//i.test(String(value).trim()) || /^[a-zA-Z]:\\/.test(String(value).trim());
@@ -15,7 +19,7 @@ const isLocalDiskPath = (value = "") =>
 function toSafeAvatarUrl(value) {
   if (!value) return FALLBACK_AVATAR;
   const raw = String(value).trim();
-  if (/^https?:\/\//i.test(raw)) return raw;
+  if (/^https?:\/\//i.test(raw) || raw.startsWith("data:image/")) return raw;
 
   const base = API_ORIGIN || API_BASE_URL;
   if (!base) return FALLBACK_AVATAR;
@@ -41,6 +45,7 @@ function Settings(props) {
   const [file, setFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [loading, setLoading] = useState(false);
+  const [imgError, setImgError] = useState(false);
 
   const { user, getUser } = props.auth;
 
@@ -52,6 +57,7 @@ function Settings(props) {
       setUsername(user.username || "");
       setEmail(user.email || "");
       setBio(user.bio || "");
+      setImgError(false);
     }
   }, [user, getUser]);
 
@@ -62,6 +68,7 @@ function Settings(props) {
     }
     const objectUrl = URL.createObjectURL(file);
     setPreviewUrl(objectUrl);
+    setImgError(false);
     return () => URL.revokeObjectURL(objectUrl);
   }, [file]);
 
@@ -95,6 +102,17 @@ function Settings(props) {
       }
 
       if (file) {
+        if (!file.type.startsWith("image/")) {
+          toast.error("Please select an image file.");
+          setLoading(false);
+          return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+          toast.error("Image must be 5 MB or smaller.");
+          setLoading(false);
+          return;
+        }
+
         const formData = new FormData();
         formData.append("file", file);
         const token = localStorage.getItem("access_token");
@@ -126,6 +144,8 @@ function Settings(props) {
       const response = await props.auth.update(user._id, updatedUser);
       if (response && response.success !== false) {
         if (getUser) await getUser();
+        setFile(null);
+        setImgError(false);
         toast.success("Profile updated!");
         navigate("/");
       } else {
@@ -139,6 +159,10 @@ function Settings(props) {
     }
   };
 
+  const avatarSrc = imgError
+    ? FALLBACK_AVATAR
+    : previewUrl || toSafeAvatarUrl(user?.profilePic);
+
   return (
     <div className="settings">
       <div className="settingsWrapper">
@@ -149,7 +173,11 @@ function Settings(props) {
               Delete Account
             </span>
             {user && (
-              <Link className="link-profile" to={`/user/${user.username}`} style={{ marginLeft: "24px" }}>
+              <Link
+                className="link-profile"
+                to={`/user/${user.username}`}
+                style={{ marginLeft: "24px" }}
+              >
                 My Profile
               </Link>
             )}
@@ -160,12 +188,9 @@ function Settings(props) {
           <label className="profile-label">Profile Picture</label>
           <div className="settingsPP">
             <img
-              src={previewUrl || toSafeAvatarUrl(user?.profilePic)}
+              src={avatarSrc}
               alt="profile"
-              onError={(e) => {
-                e.currentTarget.onerror = null;
-                e.currentTarget.src = FALLBACK_AVATAR;
-              }}
+              onError={() => setImgError(true)}
             />
             <label htmlFor="fileInput" className="uploadProfileBtn">
               Choose Profile Image
