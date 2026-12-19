@@ -21,19 +21,24 @@ const MONGO_URI = process.env.MONGO_URI || process.env.MONGO_URL;
 const JWT_SECRET = process.env.JWT_SECRET;
 
 // CORS config
-const allowedOrigins = ["http://localhost:3000"];
+const allowedOrigins = [
+  "https://zenticle.vercel.app",
+  "http://localhost:3000"];
 app.use(
   cors({
-    origin: function (origin, callback) {
+    origin(origin, callback) {
       if (!origin || allowedOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(new Error("Not allowed by CORS"));
+        return callback(null, true);
       }
+      return callback(new Error("Not allowed by CORS"));
     },
     credentials: true,
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
   })
 );
+
+app.options("*", cors());
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
