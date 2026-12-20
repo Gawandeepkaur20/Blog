@@ -5,7 +5,6 @@ const cors = require("cors");
 const multer = require("multer");
 const jwt = require("jsonwebtoken");
 const cloudinary = require("cloudinary").v2;
-const { CloudinaryStorage } = require("multer-storage-cloudinary");
 
 const newsletterRoutes = require("./router/newsletter.route");
 const user = require("./router/user.router");
@@ -64,7 +63,7 @@ const verifyToken = (req, res, next) => {
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
     req.user = decoded;
-    next();
+    return next();
   } catch (err) {
     return res.status(401).json({
       success: false,
@@ -73,7 +72,7 @@ const verifyToken = (req, res, next) => {
   }
 };
 
-// Optional JWT middleware (allows profile photo upload on /register without a token,
+// Optional JWT middleware (allows /register uploads without a token,
 // while still validating a token if sent from /settings)
 const optionalToken = (req, res, next) => {
   const authHeader = req.headers.authorization;
@@ -103,9 +102,21 @@ app.use("/api/seo", seoRoutes);
 app.use("/api/blog", blogRoutes);
 
 // Cloudinary config (supports both CLOUDINARY_NAME and CLOUDINARY_CLOUD_NAME)
-const cloudName = (process.env.CLOUDINARY_NAME || process.env.CLOUDINARY_CLOUD_NAME || "").trim();
-const cloudKey = (process.env.CLOUDINARY_KEY || process.env.CLOUDINARY_API_KEY || "").trim();
-const cloudSecret = (process.env.CLOUDINARY_SECRET || process.env.CLOUDINARY_API_SECRET || "").trim();
+const cloudName = (
+  process.env.CLOUDINARY_NAME ||
+  process.env.CLOUDINARY_CLOUD_NAME ||
+  ""
+).trim();
+const cloudKey = (
+  process.env.CLOUDINARY_KEY ||
+  process.env.CLOUDINARY_API_KEY ||
+  ""
+).trim();
+const cloudSecret = (
+  process.env.CLOUDINARY_SECRET ||
+  process.env.CLOUDINARY_API_SECRET ||
+  ""
+).trim();
 
 cloudinary.config({
   cloud_name: cloudName,
@@ -114,7 +125,6 @@ cloudinary.config({
 });
 
 const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-const ALLOWED_FORMATS = ["jpg", "jpeg", "png", "webp", "gif"];
 
 const imageFileFilter = (req, file, cb) => {
   if (ALLOWED_MIME_TYPES.includes(file.mimetype)) {
@@ -123,90 +133,85 @@ const imageFileFilter = (req, file, cb) => {
   return cb(new Error("Only JPEG, PNG, WebP, and GIF images are allowed"));
 };
 
-const createCloudinaryStorage = (folder) =>
-  new CloudinaryStorage({
-    cloudinary,
-    params: {
-      folder,
-      allowed_formats: ALLOWED_FORMATS,
-    },
+const createMemoryUploader = (maxBytes) =>
+  multer({
+    storage: multer.memoryStorage(),
+    fileFilter: imageFileFilter,
+    limits: { fileSize: maxBytes },
   });
 
-const uploadBlogImage = multer({
-  storage: createCloudinaryStorage("blogs"),
-  fileFilter: imageFileFilter,
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
-});
+const uploadBlogMemory = createMemoryUploader(10 * 1024 * 1024); // 10 MB
+const uploadProfileMemory = createMemoryUploader(5 * 1024 * 1024); // 5 MB
 
-const uploadProfileImage = multer({
-  storage: createCloudinaryStorage("profiles"),
-  fileFilter: imageFileFilter,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
-});
+const uploadBufferToCloudinary = (buffer, folder) =>
+  new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { folder, resource_type: "image" },
+      (err, result) => {
+        if (err || !result) {
+          return reject(err || new Error("Cloudinary upload failed"));
+        }
+        return resolve(result);
+      }
+    );
+    stream.end(buffer);
+  });
 
-const runSingleUpload = (uploader) => (req, res, next) => {
-  if (!cloudName || !cloudKey || !cloudSecret) {
-    return res.status(500).json({
-      success: false,
-      message: "Cloudinary environment variables are not configured on the server.",
+const handleMemoryUpload = (uploader, folder, requireAuth) => (req, res) => {
+  const authMiddleware = requireAuth ? verifyToken : optionalToken;
+
+  authMiddleware(req, res, () => {
+    uploader.single("file")(req, res, async (err) => {
+      if (err) {
+        console.error("Upload middleware error:", err);
+        return res.status(400).json({
+          success: false,
+          message: err.message || "Invalid file upload",
+          code: err.code || "UPLOAD_ERROR",
+        });
+      }
+
+      if (!req.file) {
+        return res.status(400).json({
+          success: false,
+          message: "No file uploaded",
+        });
+      }
+
+      if (!cloudName || !cloudKey || !cloudSecret) {
+        return res.status(500).json({
+          success: false,
+          message: "Cloudinary environment variables are not configured on the server.",
+        });
+      }
+
+      try {
+        const result = await uploadBufferToCloudinary(req.file.buffer, folder);
+        return res.status(200).json({
+          success: true,
+          message: "Image uploaded successfully",
+          url: result.secure_url,
+          secure_url: result.secure_url,
+          publicId: result.public_id,
+          uploadedBy: req.user?.id || req.user?._id || null,
+        });
+      } catch (uploadErr) {
+        console.error("Cloudinary stream error:", uploadErr);
+        const status =
+          uploadErr?.http_code === 401 || uploadErr?.http_code === 403 ? 403 : 500;
+        return res.status(status).json({
+          success: false,
+          message: uploadErr?.message || "Cloudinary upload failed",
+          code: "UPLOAD_ERROR",
+        });
+      }
     });
-  }
-
-  uploader.single("file")(req, res, (err) => {
-    if (err) {
-      console.error("Upload middleware error:", err);
-      const status = err instanceof multer.MulterError ? 400 : 400;
-      return res.status(status).json({
-        success: false,
-        message: err.message || "Invalid file upload",
-        code: err.code || "UPLOAD_ERROR",
-      });
-    }
-    return next();
   });
 };
 
-// Protected blog upload endpoint
-app.post(
-  "/api/upload/blog",
-  verifyToken,
-  runSingleUpload(uploadBlogImage),
-  (req, res) => {
-    if (!req.file) {
-      return res.status(400).json({ success: false, message: "No file uploaded" });
-    }
-    const url = req.file.path || req.file.secure_url || "";
-    return res.status(200).json({
-      success: true,
-      message: "Blog image uploaded successfully",
-      url,
-      secure_url: url,
-      publicId: req.file.filename || req.file.public_id || null,
-      uploadedBy: req.user?.id || req.user?._id || null,
-    });
-  }
-);
-
-// Profile upload endpoint (works on /register and /settings)
-app.post(
-  "/api/upload/profile",
-  optionalToken,
-  runSingleUpload(uploadProfileImage),
-  (req, res) => {
-    if (!req.file) {
-      return res.status(400).json({ success: false, message: "No file uploaded" });
-    }
-    const url = req.file.path || req.file.secure_url || "";
-    return res.status(200).json({
-      success: true,
-      message: "Profile image uploaded successfully",
-      url,
-      secure_url: url,
-      publicId: req.file.filename || req.file.public_id || null,
-      uploadedBy: req.user?.id || req.user?._id || null,
-    });
-  }
-);
+// Upload endpoints
+app.post("/api/upload/blog", handleMemoryUpload(uploadBlogMemory, "zenticle/blogs", true));
+app.post("/api/upload/profile", handleMemoryUpload(uploadProfileMemory, "zenticle/profiles", false));
 
 // Centralized error handler
 app.use((err, req, res, next) => {
@@ -221,7 +226,7 @@ app.use((err, req, res, next) => {
       message: err.message || "Internal server error",
     });
   }
-  next();
+  return next();
 });
 
 if (!MONGO_URI) {
